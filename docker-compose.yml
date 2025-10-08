@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  qwenbot-backend:
+    build: .
+    container_name: qwenbot-backend
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./model_cache:/app/model_cache
+      - ./logs:/app/logs
+      - ./model_config.json:/app/model_config.json
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  qwenbot-frontend:
+    image: nginx:alpine
+    container_name: qwenbot-frontend
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./simple-frontend.html:/usr/share/nginx/html/chat.html:ro
+      - ./prism-css.min.css:/usr/share/nginx/html/prism-css.min.css:ro
+      - ./prism.min.js:/usr/share/nginx/html/prism.min.js:ro
+      - ./prism-python.min.js:/usr/share/nginx/html/prism-python.min.js:ro
+      - ./prism-javascript.min.js:/usr/share/nginx/html/prism-javascript.min.js:ro
+      - ./prism-java.min.js:/usr/share/nginx/html/prism-java.min.js:ro
+      - ./prism-css.min.js:/usr/share/nginx/html/prism-css.min.js:ro
+      - ./prism-bash.min.js:/usr/share/nginx/html/prism-bash.min.js:ro
+      - ./prism-go.min.js:/usr/share/nginx/html/prism-go.min.js:ro
+      - ./prism-markup.min.js:/usr/share/nginx/html/prism-markup.min.js:ro
+      - ./prism-nginx.min.js:/usr/share/nginx/html/prism-nginx.min.js:ro
+      - ./prism-fish.min.js:/usr/share/nginx/html/prism-fish.min.js:ro
+      - ./prism-jinja2.min.js:/usr/share/nginx/html/prism-jinja2.min.js:ro
+    depends_on:
+      - qwenbot-backend
+    restart: unless-stopped

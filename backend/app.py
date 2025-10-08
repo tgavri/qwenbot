@@ -46,7 +46,7 @@ def load_model_config():
         return 'Qwen/Qwen2.5-3B-Instruct'
 
 MODEL_NAME = load_model_config()
-MAX_MEMORY_GB = 12  # Minimal memory requirement
+MAX_MEMORY_GB = 40  # A100 40GB VRAM
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 app = FastAPI(title="Qwen 2.5 Chat API", version="1.0.0")
@@ -101,6 +101,13 @@ def optimize_gpu_memory():
         torch.cuda.set_per_process_memory_fraction(0.9)
         logger.info(f"GPU Memory: {torch.cuda.get_device_properties(0).total_memory // 1024**3}GB total")
 
+def cleanup_memory():
+    """Clean up GPU memory"""
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+        gc.collect()
+        logger.info("🧹 Memory cleanup completed")
+
 def unload_model():
     """Unload current model from memory"""
     global model, tokenizer, current_model_name
@@ -118,9 +125,7 @@ def unload_model():
             del tokenizer
             
             # Clear GPU cache
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-                gc.collect()
+            cleanup_memory()
             
             model = None
             tokenizer = None
@@ -156,17 +161,23 @@ def load_model_dynamic(model_name: str):
             cache_dir="./model_cache"
         )
         
-        # Configure model loading for 12GB VRAM with optimizations
+        # Set explicit model max length to avoid conflicts
+        tokenizer.model_max_length = 6144
+        
+        # Configure model loading with aggressive memory optimizations
         model = AutoModelForCausalLM.from_pretrained(
             model_name,
             torch_dtype=torch.float16,  # Use FP16 for memory efficiency
-            device_map="auto",
+            device_map="cuda:0",  # Force single GPU instead of auto
             trust_remote_code=True,
             cache_dir="./model_cache",
             low_cpu_mem_usage=True,
-            max_memory={0: "10GB"},  # Reserve memory for other processes
-            # Add optimizations for faster loading
-            use_safetensors=True,  # Use safetensors if available
+            max_memory={0: "75GB"},  # Use most of the 80GB A100
+            # Memory optimizations
+            use_safetensors=True,
+            # attn_implementation="flash_attention_2",  # Disabled - not installed
+            # Additional memory optimizations
+            use_cache=True,  # Enable KV cache for efficiency
         )
         
         # Optimize model for inference
@@ -176,11 +187,21 @@ def load_model_dynamic(model_name: str):
         if hasattr(model, 'gradient_checkpointing_disable'):
             model.gradient_checkpointing_disable()
             
+        # Additional memory optimizations
+        if hasattr(model, 'config'):
+            # Disable gradient computation globally
+            model.config.use_cache = True
+            model.config.torch_dtype = torch.float16
+            
         # Enable inference optimizations
         torch.backends.cudnn.benchmark = True
         if torch.cuda.is_available():
             torch.backends.cuda.matmul.allow_tf32 = True
             torch.backends.cudnn.allow_tf32 = True
+            
+        # Clear any unused memory
+        torch.cuda.empty_cache()
+        gc.collect()
             
         # Skip torch compilation for compatibility
         logger.info("✅ Model loaded successfully without compilation")
@@ -253,8 +274,9 @@ async def generate_response(messages: List[ChatMessage], max_tokens: int = 2048,
     # Format input
     prompt = format_messages_for_qwen(messages)
     
-    # Tokenize with shorter context for faster inference
-    inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=2048)
+    # Tokenize with longer context for better quality (40GB VRAM allows this)
+    # Use max_length for total context, not generation tokens
+    inputs = tokenizer(prompt, return_tensors="pt", truncation=True, max_length=6144)
     inputs = {k: v.to(DEVICE) for k, v in inputs.items()}
     
     # Generation config optimized for speed
@@ -274,24 +296,46 @@ async def generate_response(messages: List[ChatMessage], max_tokens: int = 2048,
     )
     
     if stream:
-        # Streaming generation
-        streamer = TextIteratorStreamer(tokenizer, timeout=5.0, skip_prompt=True, skip_special_tokens=True)
+        # Use TextIteratorStreamer with proper configuration
+        logger.info("Starting streaming generation...")
+        
+        # Create streamer with proper settings
+        streamer = TextIteratorStreamer(
+            tokenizer, 
+            timeout=30.0, 
+            skip_prompt=True, 
+            skip_special_tokens=True,
+            clean_up_tokenization_spaces=True
+        )
+        
+        # Generation configuration for streaming
         generation_kwargs = {
             **inputs,
             **generation_config.to_dict(),
             "streamer": streamer,
+            "do_sample": True,
+            "temperature": temperature,
+            "top_p": top_p,
+            "max_new_tokens": max_tokens,
+            "pad_token_id": tokenizer.eos_token_id,
         }
         
+        # Start generation in a separate thread
         thread = Thread(target=model.generate, kwargs=generation_kwargs)
         thread.start()
         
-        for new_text in streamer:
-            if new_text:
-                yield new_text
-                # Remove delay for faster streaming
-                # await asyncio.sleep(0.01)
-        
-        thread.join()
+        # Stream tokens as they come
+        try:
+            for new_text in streamer:
+                if new_text and new_text.strip():
+                    logger.info(f"Streaming: '{new_text[:50]}...'")
+                    yield new_text
+                    # Small delay for better streaming experience
+                    await asyncio.sleep(0.02)
+        except Exception as e:
+            logger.error(f"Streaming error: {e}")
+        finally:
+            thread.join()
     else:
         # Non-streaming generation
         with torch.no_grad():
@@ -415,6 +459,15 @@ async def websocket_endpoint(websocket: WebSocket):
     await manager.connect(websocket)
     logger.info("WebSocket connection established")
     
+    # Reset model state for fresh conversation
+    global model, tokenizer
+    if model is not None:
+        # Clear any cached states
+        if hasattr(model, 'clear_cache'):
+            model.clear_cache()
+        # Clean up memory
+        cleanup_memory()
+    
     try:
         while True:
             # Receive message
@@ -427,12 +480,17 @@ async def websocket_endpoint(websocket: WebSocket):
             temperature = request_data.get("temperature", 0.7)
             top_p = request_data.get("top_p", 0.9)
             
+            # Clear any previous generation state
+            if hasattr(model, 'clear_cache'):
+                model.clear_cache()
+            
             # Generate and stream response
             await manager.send_personal_message(json.dumps({"type": "start"}), websocket)
             
             try:
                 async for chunk in generate_response(messages, max_tokens, temperature, top_p, True):
                     if chunk:
+                        logger.info(f"Streaming token: {chunk[:50]}...")
                         await manager.send_personal_message(
                             json.dumps({"type": "token", "content": chunk}), 
                             websocket
@@ -441,6 +499,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 await manager.send_personal_message(json.dumps({"type": "end"}), websocket)
                 
             except Exception as e:
+                logger.error(f"Generation error: {str(e)}")
                 await manager.send_personal_message(
                     json.dumps({"type": "error", "content": str(e)}), 
                     websocket
@@ -465,7 +524,7 @@ if __name__ == "__main__":
     uvicorn.run(
         app, 
         host="0.0.0.0", 
-        port=8000, 
+        port=8001, 
         log_level="info",
         access_log=True
     )

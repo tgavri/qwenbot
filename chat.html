@@ -1012,6 +1012,74 @@
             }
         }
         
+        /* Writing indicator styles */
+        .writing-indicator {
+            opacity: 0.8;
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, rgba(147, 51, 234, 0.1) 100%);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            border-radius: 0.75rem;
+            margin: 0.5rem 0;
+            padding: 1rem;
+            animation: writingPulse 2s infinite ease-in-out;
+        }
+        
+        .dark .writing-indicator {
+            background: linear-gradient(135deg, rgba(59, 130, 246, 0.15) 0%, rgba(147, 51, 234, 0.15) 100%);
+            border-color: rgba(59, 130, 246, 0.3);
+        }
+        
+        .writing-dots {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.9rem;
+            color: #3b82f6;
+            font-weight: 500;
+        }
+        
+        .dark .writing-dots {
+            color: #60a5fa;
+        }
+        
+        .writing-dots .dot {
+            animation: dotPulse 1.4s infinite ease-in-out;
+            font-size: 1.2rem;
+            line-height: 1;
+        }
+        
+        .writing-dots .dot:nth-child(2) {
+            animation-delay: 0.2s;
+        }
+        
+        .writing-dots .dot:nth-child(3) {
+            animation-delay: 0.4s;
+        }
+        
+        .writing-dots .dot:nth-child(4) {
+            animation-delay: 0.6s;
+        }
+        
+        @keyframes dotPulse {
+            0%, 80%, 100% {
+                opacity: 0.3;
+                transform: scale(1);
+            }
+            40% {
+                opacity: 1;
+                transform: scale(1.1);
+            }
+        }
+        
+        @keyframes writingPulse {
+            0%, 100% {
+                box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.2);
+            }
+            50% {
+                box-shadow: 0 0 0 8px rgba(59, 130, 246, 0);
+            }
+        }
+        
+        
         /* Responsive */
         @media (max-width: 768px) {
             .main-content {
@@ -1139,7 +1207,7 @@
                 </div>
                 
                 <div id="current-model-display" style="font-size: 0.75rem; color: #64748b; margin-top: 0.5rem; text-align: center;">
-                    🤖 Qwen 2.5 3B
+                    💎 Qwen 2.5 32B
                 </div>
             </div>
         </main>
@@ -1215,10 +1283,12 @@
                     <div class="setting-group">
                         <label>Select AI Model for New Chat</label>
                         <select id="new-chat-model-select">
-                            <option value="Qwen/Qwen2.5-0.5B-Instruct">🤖 Qwen 2.5 0.5B (Fastest, 1-2GB VRAM)</option>
-                            <option value="Qwen/Qwen2.5-3B-Instruct">🤖 Qwen 2.5 3B (Fast, 3-4GB VRAM)</option>
-                            <option value="Qwen/Qwen2.5-7B-Instruct">🤖 Qwen 2.5 7B (High Quality, 7-9GB VRAM)</option>
-                            <option value="AI-Sweden-Models/gpt-sw3-6.7b-v2-instruct">🇸🇪 GPT-SW3 6.7B (Multilingual, 7-9GB VRAM)</option>
+                            <option value="Qwen/Qwen2.5-0.5B-Instruct">🚀 Qwen 2.5 0.5B (Fastest, ~1GB VRAM)</option>
+                            <option value="Qwen/Qwen2.5-3B-Instruct">⚡ Qwen 2.5 3B (Fast, ~6GB VRAM)</option>
+                            <option value="Qwen/Qwen2.5-7B-Instruct">⚡ Qwen 2.5 7B (Balanced, ~9GB VRAM)</option>
+                            <option value="Qwen/Qwen2.5-14B-Instruct">🔥 Qwen 2.5 14B (Powerful, ~28GB VRAM)</option>
+                            <option value="Qwen/Qwen2.5-32B-Instruct" selected>💎 Qwen 2.5 32B (Massive, ~62GB VRAM)</option>
+                            <option value="Qwen/Qwen2.5-72B-Instruct">🌟 Qwen 2.5 72B (BEAST MODE, ~75GB VRAM)</option>
                         </select>
                         <small style="color: #64748b; font-size: 0.75rem; margin-top: 0.25rem; display: block;">
                             🔄 Switching models may take 30-60 seconds
@@ -1260,7 +1330,23 @@
             initializeApp();
             setupEventListeners();
             connectWebSocket();
+            updateCurrentModelFromAPI();
         });
+
+        // Fetch current model from API and update display
+        async function updateCurrentModelFromAPI() {
+            try {
+                const response = await fetch('/api/health');
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.current_model) {
+                        updateCurrentModelDisplay(data.current_model);
+                    }
+                }
+            } catch (error) {
+                console.warn('Failed to fetch current model:', error);
+            }
+        }
 
         function initializeApp() {
             // Load dark mode preference
@@ -1335,7 +1421,11 @@
                 console.log('WebSocket disconnected:', event.code, event.reason);
                 isConnected = false;
                 updateStatus('Disconnected', 'disconnected');
-                showNotification('🔌 Connection lost', 'warning', 3000);
+                
+                // Only show notification for unexpected disconnections
+                if (event.code !== 1000 && event.code !== 1001) {
+                    showNotification('🔌 Connection lost, reconnecting...', 'warning', 3000);
+                }
                 
                 // Attempt to reconnect
                 if (reconnectAttempts < maxReconnectAttempts) {
@@ -1363,7 +1453,7 @@
             switch (data.type) {
                 case 'start':
                     isLoading = true;
-                    updateStatus('AI is thinking...', 'loading');
+                    updateStatus('🤖 Qwen is writing...', 'loading');
                     break;
                     
                 case 'token':
@@ -1375,12 +1465,16 @@
                     isLoading = false;
                     finalizeStreamingMessage();
                     updateStatus('Connected', 'connected');
+                    // Hide writing indicator
+                    hideWritingIndicator();
                     break;
                     
                 case 'error':
                     isLoading = false;
                     addMessage('assistant', `Error: ${data.content}`);
                     updateStatus('Connected', 'connected');
+                    // Hide writing indicator on error
+                    hideWritingIndicator();
                     break;
                     
                 default:
@@ -1405,6 +1499,9 @@
             // Clear input
             input.value = '';
             input.style.height = 'auto';
+            
+            // Update status to show writing
+            updateStatus('🤖 Qwen is writing...', 'loading');
             
             // Send to server
             const payload = {
@@ -1439,6 +1536,7 @@
             let streamingDiv = document.getElementById('streaming-message');
 
             if (!streamingDiv) {
+                // Create streaming message with proper styling
                 const message = { role: 'assistant', content: '', streaming: true };
                 streamingDiv = createMessageElement(message);
                 streamingDiv.id = 'streaming-message';
@@ -1457,14 +1555,12 @@
             // Highlight syntax in code blocks
             highlightCodeBlocks(textElement);
 
-            if (settings.autoScroll) {
-                messagesContainer.scrollTop = messagesContainer.scrollHeight;
-            }
+            // Auto-scroll to keep the streaming content visible
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
         }
 
         function formatMarkdownContent(content) {
             let formatted = content;
-            console.log('formatMarkdownContent input:', content.substring(0, 200));
             
             // Handle code blocks first (complete ones) - preserve newlines in code
             formatted = formatted.replace(/```(\w+)?\n([\s\S]*?)```/g, (match, language, code) => {
@@ -1576,20 +1672,15 @@
         function highlightCodeBlocks(container) {
             // Find all code blocks and highlight them
             const codeBlocks = container.querySelectorAll('code[class*="language-"]');
-            console.log('highlightCodeBlocks: Found', codeBlocks.length, 'code blocks');
             codeBlocks.forEach(codeBlock => {
-                console.log('Highlighting code block:', codeBlock.className, codeBlock.textContent.substring(0, 50));
                 // Only highlight if Prism is available and not already highlighted
                 if (window.Prism && !codeBlock.classList.contains('prism-highlighted')) {
                     try {
                         Prism.highlightElement(codeBlock);
                         codeBlock.classList.add('prism-highlighted');
-                        console.log('Successfully highlighted code block');
                     } catch (e) {
                         console.warn('Failed to highlight code block:', e);
                     }
-                } else {
-                    console.log('Skipping code block - already highlighted or Prism not available');
                 }
             });
         }
@@ -1744,9 +1835,11 @@
             if (!display) return;
             
             const modelNames = {
-                'Qwen/Qwen2.5-0.5B-Instruct': '🤖 Qwen 2.5 0.5B',
-                'Qwen/Qwen2.5-3B-Instruct': '🤖 Qwen 2.5 3B',
-                'Qwen/Qwen2.5-7B-Instruct': '🤖 Qwen 2.5 7B',
+                'Qwen/Qwen2.5-0.5B-Instruct': '🚀 Qwen 2.5 0.5B',
+                'Qwen/Qwen2.5-3B-Instruct': '⚡ Qwen 2.5 3B',
+                'Qwen/Qwen2.5-7B-Instruct': '⚡ Qwen 2.5 7B',
+                'Qwen/Qwen2.5-14B-Instruct': '🔥 Qwen 2.5 14B',
+                'Qwen/Qwen2.5-32B-Instruct': '💎 Qwen 2.5 32B',
                 'AI-Sweden-Models/gpt-sw3-6.7b-v2-instruct': '🇸🇪 GPT-SW3 6.7B'
             };
             
@@ -1756,7 +1849,7 @@
 
         async function fetchCurrentModel() {
             try {
-                const response = await fetch('/qwen-api/health', {
+                const response = await fetch('/api/health', {
                     headers: {
                         'Content-Type': 'application/json',
                     }
@@ -1840,7 +1933,7 @@
                 }, 800);
                 
                 // Switch model
-                const response = await fetch('/qwen-api/config/model', {
+                const response = await fetch('/api/config/model', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -1849,11 +1942,11 @@
                 });
                 
                 clearInterval(progressInterval);
-                updateNotificationProgress(progressNotification, 100, '✅ Model switched successfully!');
                 
                 const result = await response.json();
                 
                 if (response.ok && result.status === 'success') {
+                    updateNotificationProgress(progressNotification, 100, '✅ Model switched successfully!');
                     // Update the current model display
                     updateCurrentModelDisplay(selectedModel);
                     
@@ -1987,6 +2080,55 @@
             }, 300);
         }
 
+        function hideNotification() {
+            const container = document.getElementById('notification-container');
+            const notifications = container.querySelectorAll('.notification');
+            notifications.forEach(notification => {
+                notification.style.animation = 'slideOutRight 0.3s ease-in';
+                setTimeout(() => {
+                    notification.remove();
+                }, 300);
+            });
+        }
+
+        function showWritingIndicator() {
+            const messagesContainer = document.getElementById('messages-container');
+            let writingDiv = document.getElementById('writing-indicator');
+            
+            // Remove any existing writing indicator first
+            if (writingDiv) {
+                writingDiv.remove();
+            }
+            
+            // Create new writing indicator
+            writingDiv = document.createElement('div');
+            writingDiv.id = 'writing-indicator';
+            writingDiv.className = 'message assistant-message writing-indicator';
+            writingDiv.innerHTML = `
+                <div class="message-content">
+                    <div class="message-text">
+                        <div class="writing-dots">
+                            <span>🤖 Qwen is writing</span>
+                            <span class="dot">.</span>
+                            <span class="dot">.</span>
+                            <span class="dot">.</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            messagesContainer.appendChild(writingDiv);
+            
+            // Scroll to bottom
+            messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+
+        function hideWritingIndicator() {
+            const writingDiv = document.getElementById('writing-indicator');
+            if (writingDiv) {
+                writingDiv.remove();
+            }
+        }
+
         // Apply theme
         function applyTheme(theme) {
             document.body.className = '';
@@ -2048,10 +2190,8 @@
             // Force re-highlight all code blocks by removing the prism-highlighted class first
             setTimeout(() => {
                 const codeBlocks = messagesContainer.querySelectorAll('code[class*="language-"]');
-                console.log('Found code blocks:', codeBlocks.length);
                 codeBlocks.forEach(codeBlock => {
                     codeBlock.classList.remove('prism-highlighted');
-                    console.log('Code block content:', codeBlock.textContent.substring(0, 100));
                 });
                 highlightCodeBlocks(messagesContainer);
             }, 100);
@@ -2289,15 +2429,9 @@
     
     <!-- Prism.js Syntax Highlighting -->
     <script src="prism.min.js"></script>
-    <script src="prism-python.min.js"></script>
-    <script src="prism-javascript.min.js"></script>
-    <script src="prism-java.min.js"></script>
-    <script src="prism-css.min.js"></script>
-    <script src="prism-bash.min.js"></script>
-    <script src="prism-go.min.js"></script>
     <script src="prism-markup.min.js"></script>
-    <script src="prism-nginx.min.js"></script>
-    <script src="prism-fish.min.js"></script>
-    <script src="prism-jinja2.min.js"></script>
+    <script src="prism-css.min.js"></script>
+    <script src="prism-python.min.js"></script>
+    <script src="prism-bash.min.js"></script>
 </body>
 </html>

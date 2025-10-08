@@ -1,0 +1,58 @@
+# Model cache - will be mounted as volume
+model_cache/
+offload_cache/
+logs/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment
+venv/
+env/
+
+# Git
+.git/
+.gitignore
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Large files
+*.log
+*.tmp
+
+# Frontend files (handled by nginx container)
+simple-frontend.html
+simple-server.py
+prism-*.js
+prism-*.css
+chat.html
+nginx.conf
+
+# Scripts
+*.sh
+complete-restart.sh
+start-qwenbot.sh
+restart-qwenbot.sh
+switch-model.sh
+start-docker.sh
+
+# Documentation
+MODELS.md
+README.md
+
+# Test and management files
+test-setup.sh
+docker-manage.sh
+start-docker.sh
